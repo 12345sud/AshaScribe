@@ -2,11 +2,18 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0F4C5C" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>AshaScribe — Voice-First Clinical Copilot & ABHA Registry</title>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" href="/static/app-icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="/static/app-icon.svg" />
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
-<body>
+<body data-mobile-view="copilot">
   <header class="topbar">
     <div class="brand">
       <div class="brand-logo" aria-hidden="true">AS</div>
@@ -269,6 +276,26 @@
       </div>
     </form>
   </dialog>
+
+  <!-- Mobile App Bottom Navigation (Shown automatically on phones <= 768px) -->
+  <nav id="mobile-bottom-nav" class="mobile-bottom-nav" aria-label="ASHA App Navigation">
+    <button class="mobile-nav-btn active" data-mobile-view="copilot" type="button">
+      <span class="nav-ico" aria-hidden="true">🎙</span>
+      <span class="nav-txt">Copilot</span>
+    </button>
+    <button class="mobile-nav-btn" data-mobile-view="history" type="button">
+      <span class="nav-ico" aria-hidden="true">📋</span>
+      <span class="nav-txt">History</span>
+    </button>
+    <button class="mobile-nav-btn" data-mobile-view="referrals" type="button">
+      <span class="nav-ico" aria-hidden="true">🏥</span>
+      <span class="nav-txt">Referrals <span id="m-ref-count" class="nav-badge">0</span></span>
+    </button>
+    <button class="mobile-nav-btn" data-mobile-view="directory" type="button">
+      <span class="nav-ico" aria-hidden="true">👥</span>
+      <span class="nav-txt">Registry <span id="m-pat-count" class="nav-badge">0</span></span>
+    </button>
+  </nav>
 
   <script src="/static/app.js"></script>
 </body>

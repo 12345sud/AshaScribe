@@ -11,7 +11,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.config import get_settings
-from app.database import get_connection, init_database
+from app.database import get_store
 from app.models import (
     ClinicalExtraction,
     CommitVisitRequest,
@@ -37,9 +37,10 @@ STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    """Initialize SQLite schema and seed rural ABHA patient data on startup."""
+    """Initialize active datastore (MongoDB Atlas or SQLite fallback) and seed rural ABHA data."""
     settings = get_settings()
-    init_database(settings.db_path)
+    with get_store(settings) as store:
+        store.ensure_initialized()
     yield
 
 
@@ -55,13 +56,25 @@ app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 @app.get("/", include_in_schema=False)
 async def serve_home():
-    """Serve the mobile-first AshaScribe PWA entrypoint."""
+    """Serve the responsive AshaScribe PWA entrypoint."""
     return FileResponse(STATIC_DIR / "index.html")
+
+
+@app.get("/manifest.json", include_in_schema=False)
+async def serve_manifest():
+    """Serve PWA Web App Manifest at root."""
+    return FileResponse(STATIC_DIR / "manifest.json", media_type="application/manifest+json")
+
+
+@app.get("/sw.js", include_in_schema=False)
+async def serve_service_worker():
+    """Serve PWA service worker from root scope so full app controls '/' cleanly."""
+    return FileResponse(STATIC_DIR / "sw.js", media_type="application/javascript")
 
 
 @app.get("/health")
 async def health_check():
-    """Healthcheck endpoint for Docker Compose and Railway."""
+    """Healthcheck endpoint for Docker Compose and Vercel."""
     settings = get_settings()
     return {"status": "ok", "service": "ashascribe", **settings.cloud_llm_status}
 
@@ -75,36 +88,27 @@ async def api_status():
 @app.get("/api/patients")
 async def api_list_patients():
     """Return all registered ABHA patients with latest visit summaries."""
-    conn = get_connection(get_settings().db_path)
-    try:
-        return {"patients": list_all_patients(conn)}
-    finally:
-        conn.close()
+    with get_store(get_settings()) as store:
+        return {"patients": list_all_patients(store)}
 
 
 @app.post("/api/patients")
 async def api_create_patient(req: PatientCreateRequest):
     """Create a new villager record and assign a 14-digit ABHA Unique Health ID."""
-    conn = get_connection(get_settings().db_path)
-    try:
-        patient = create_patient(conn, req)
+    with get_store(get_settings()) as store:
+        patient = create_patient(store, req)
         return {"patient": patient}
-    finally:
-        conn.close()
 
 
 @app.get("/api/patients/{abha_id}")
 async def api_get_patient(abha_id: str):
     """Retrieve patient card and full longitudinal visit timeline (paperless EHR)."""
-    conn = get_connection(get_settings().db_path)
-    try:
-        patient = get_patient_by_abha(conn, abha_id)
+    with get_store(get_settings()) as store:
+        patient = get_patient_by_abha(store, abha_id)
         if not patient:
             raise HTTPException(status_code=404, detail="Patient ABHA ID not found")
-        visits = get_patient_visits(conn, patient.abha_id)
+        visits = get_patient_visits(store, patient.abha_id)
         return {"patient": patient, "visits": visits}
-    finally:
-        conn.close()
 
 
 @app.post("/api/voice/transcribe")
@@ -166,9 +170,8 @@ async def api_process_voice(req: VoiceProcessRequest):
         merge_draft=merge_draft,
     )
 
-    conn = get_connection(settings.db_path)
-    try:
-        active_patient = get_patient_by_abha(conn, req.active_abha_id) if req.active_abha_id else None
+    with get_store(settings) as store:
+        active_patient = get_patient_by_abha(store, req.active_abha_id) if req.active_abha_id else None
 
         if intent == "CREATE_PATIENT":
             missing_parts = []
@@ -193,7 +196,7 @@ async def api_process_voice(req: VoiceProcessRequest):
                 )
 
             new_patient = create_patient(
-                conn,
+                store,
                 PatientCreateRequest(
                     name=extraction.patient_name,
                     age=extraction.age,
@@ -230,7 +233,7 @@ async def api_process_voice(req: VoiceProcessRequest):
             matched_candidates = []
             words = [w for w in normalized.split() if len(w) >= 3 and w not in ("husband", "pati", "naam", "name", "hai", "kumar")]
             for cid in req.candidate_abha_ids:
-                cand = get_patient_by_abha(conn, cid)
+                cand = get_patient_by_abha(store, cid)
                 if cand and cand.husband_name:
                     h_low = cand.husband_name.lower()
                     if (extraction.husband_name and extraction.husband_name.lower() in h_low) or any(w in h_low for w in words):
@@ -284,7 +287,7 @@ async def api_process_voice(req: VoiceProcessRequest):
             if intent == "LOOKUP_PATIENT" or mentioned_different_patient or answered_husband_only:
                 active_patient = None
             candidates = search_patients_voice(
-                conn,
+                store,
                 abha_id=extraction.abha_id,
                 name=extraction.patient_name,
                 village=extraction.village,
@@ -330,7 +333,7 @@ async def api_process_voice(req: VoiceProcessRequest):
             # Random name + village spoken directly -> auto-enroll and speak new ABHA ID immediately!
             if extraction.patient_name and extraction.village:
                 new_patient = create_patient(
-                    conn,
+                    store,
                     PatientCreateRequest(
                         name=extraction.patient_name,
                         age=extraction.age or 25,
@@ -441,8 +444,6 @@ async def api_process_voice(req: VoiceProcessRequest):
             engine_used=engine_used,
             cloud_key_message=str(status_info["cloud_key_message"]),
         )
-    finally:
-        conn.close()
 
 
 _HINDI_ORDINALS = {
@@ -506,33 +507,27 @@ def _compose_clinical_readback(
 
 @app.post("/api/visits/commit")
 async def api_commit_visit(req: CommitVisitRequest):
-    """Save confirmed clinical encounter into SQLite ABHA database and issue referral if flagged."""
-    conn = get_connection(get_settings().db_path)
-    try:
-        result = commit_visit(conn, req)
-        return {"status": "saved", **result}
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    finally:
-        conn.close()
+    """Save confirmed clinical encounter into active ABHA database and issue referral if flagged."""
+    with get_store(get_settings()) as store:
+        try:
+            result = commit_visit(store, req)
+            return {"status": "saved", **result}
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @app.get("/api/referrals")
 async def api_list_referrals():
     """Return PHC referrals dashboard feed."""
-    conn = get_connection(get_settings().db_path)
-    try:
-        return {"referrals": list_referrals(conn)}
-    finally:
-        conn.close()
+    with get_store(get_settings()) as store:
+        return {"referrals": list_referrals(store)}
 
 
 @app.get("/api/referrals/{referral_id}/pdf")
 async def api_download_referral_pdf(referral_id: int):
     """Download printable ReportLab PDF referral slip linked to patient ABHA ID."""
-    conn = get_connection(get_settings().db_path)
-    try:
-        pdf_bytes = generate_referral_pdf(conn, referral_id)
+    with get_store(get_settings()) as store:
+        pdf_bytes = generate_referral_pdf(store, referral_id)
         if not pdf_bytes:
             raise HTTPException(status_code=404, detail="Referral slip not found")
         return Response(
@@ -540,5 +535,3 @@ async def api_download_referral_pdf(referral_id: int):
             media_type="application/pdf",
             headers={"Content-Disposition": f"inline; filename=asha_referral_{referral_id}.pdf"},
         )
-    finally:
-        conn.close()

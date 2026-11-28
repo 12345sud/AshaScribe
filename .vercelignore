@@ -1,0 +1,13 @@
+.env
+.env.local
+data/
+*.db
+*.sqlite
+*.sqlite3
+__pycache__/
+.pytest_cache/
+.venv/
+venv/
+pitch_deck/
+tests/
+.git/

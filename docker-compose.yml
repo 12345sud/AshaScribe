@@ -13,6 +13,8 @@ services:
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
       - OPENAI_API_KEY=${OPENAI_API_KEY:-}
       - WISPR_API_KEY=${WISPR_API_KEY:-}
+      - MONGODB_URI=${MONGODB_URI:-}
+      - MONGODB_DB=${MONGODB_DB:-ashascribe}
     volumes:
       - ashascribe_data:/app/data
     restart: unless-stopped

@@ -39,9 +39,11 @@ All variables are **optional**. If unset, AshaScribe runs completely offline usi
 
 | Variable | Purpose | Default / Behavior if Unset |
 |---|---|---|
-| `PORT` | HTTP server port | `3000` (auto-bound to `$PORT` on Railway) |
+| `PORT` | HTTP server port | `3000` (auto-bound to `$PORT` on Vercel / cloud hosts) |
 | `APP_ENV` | Environment label | `development` |
-| `DB_PATH` | SQLite database file path | `./data/ashascribe.db` |
+| `DB_PATH` | SQLite zero-key database file path | `./data/ashascribe.db` (uses `/tmp/ashascribe.db` on Vercel) |
+| `MONGODB_URI` | Optional MongoDB Atlas SRV URI | Falls back automatically to zero-key SQLite |
+| `MONGODB_DB` | MongoDB database name | `ashascribe` |
 | `GEMINI_API_KEY` | Optional Gemini 2.0 Flash JSON extraction | Falls back to Built-in Offline Dialect Engine |
 | `OPENAI_API_KEY` | Optional Whisper server transcription | Uses live Chrome Web Speech API (`hi-IN`) |
 | `WISPR_API_KEY` | Optional Wispr Flow integration key | Uses live browser voice capture |
@@ -61,6 +63,6 @@ All variables are **optional**. If unset, AshaScribe runs completely offline usi
 
 ## Architecture Overview
 
-- **Frontend (`app/static/`):** Mobile-first 360px/420px ASHA Copilot + Live PHC Doctor Cloud Portal (`index.html`, `styles.css`, `app.js`) using WebRTC audio noise suppression, Web Speech API (`hi-IN`), 2.5s silence patience, SpeechSynthesis (`0.9x` rate), and IndexedDB.
-- **Backend (`app/`):** FastAPI + SQLite + ReportLab PDF generator + modular NLP pipeline (`app/nlp/lexicon.py`, `app/nlp/extractor.py`, `app/nlp/validator.py`).
-- **Deployment (`Dockerfile`, `railway.json`):** Single lightweight Python container deployable on Railway or any Docker host.
+- **Frontend (`app/static/`):** Responsive Web & installable PWA (`index.html`, `styles.css`, `app.js`, `manifest.json`, `sw.js`) — automatically adapts between the **2-Column Web Portal** on desktops (`> 768px`) and a **thumb-friendly Mobile App UI** with bottom navigation (`<= 768px`), using WebRTC audio noise suppression, Web Speech API (`hi-IN`), Hindi SpeechSynthesis (`0.9x`), and `IndexedDB`.
+- **Backend (`app/`):** FastAPI + **Dual Storage Layer** (cloud **MongoDB Atlas** when `MONGODB_URI` is configured, automatic **SQLite** zero-key fallback when unset) + ReportLab PDF generator + modular NLP pipeline (`app/nlp/lexicon.py`, `app/nlp/extractor.py`, `app/nlp/validator.py`).
+- **Deployment (`Dockerfile`, `docker-compose.yml`, `vercel.json`):** Single lightweight Python container for `docker compose up` and zero-config serverless deployment on **Vercel**.

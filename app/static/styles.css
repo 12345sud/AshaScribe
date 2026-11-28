@@ -265,3 +265,98 @@ body {
 .modal-card label { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.8rem; font-weight: 600; }
 .modal-card input, .modal-card select { padding: 0.5rem; border: 1px solid var(--border); border-radius: 8px; }
 .modal-actions { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 0.4rem; }
+
+/* Mobile Bottom App Bar (hidden on Desktop web portal) */
+.mobile-bottom-nav { display: none; }
+
+@media (max-width: 768px) {
+  .topbar {
+    padding: 0.65rem 0.9rem;
+    gap: 0.5rem;
+  }
+  .brand-logo { width: 34px; height: 34px; font-size: 0.9rem; border-radius: 8px; }
+  .brand h1 { font-size: 1.02rem; }
+  .subtitle { font-size: 0.7rem; }
+  .topbar-controls { width: 100%; justify-content: flex-start; gap: 0.4rem; }
+  .pill, .icon-btn { font-size: 0.72rem; padding: 0.28rem 0.58rem; }
+
+  .workspace {
+    margin: 0.5rem auto;
+    padding: 0 0.65rem calc(5.2rem + env(safe-area-inset-bottom, 0px));
+    gap: 0.75rem;
+  }
+
+  /* Native phone surface edge-to-edge instead of desktop simulator frame */
+  .phone-shell {
+    background: transparent;
+    border: none;
+    border-radius: 0;
+    padding: 0;
+    box-shadow: none;
+    gap: 0.65rem;
+  }
+  .phone-notch { padding: 0.1rem 0.15rem; }
+
+  .mic-dock {
+    position: sticky;
+    bottom: calc(64px + env(safe-area-inset-bottom, 0px));
+    z-index: 20;
+    background: linear-gradient(to top, rgba(241, 245, 249, 0.96) 65%, rgba(241, 245, 249, 0));
+    padding: 0.35rem 0 0.25rem;
+  }
+  .mic-btn { height: 70px; border-radius: 16px; }
+
+  /* Show either Copilot or EHR Portal section cleanly based on bottom nav selection */
+  body[data-mobile-view="copilot"] .ehr-panel { display: none; }
+  body[data-mobile-view="ehr"] .phone-shell { display: none; }
+
+  .ehr-panel {
+    border-radius: 14px;
+    padding: 0.75rem;
+  }
+  .ehr-panel .tabs { display: none; }
+  .tab-content { padding-top: 0.1rem; }
+
+  .mobile-bottom-nav {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 40;
+    background: #ffffff;
+    border-top: 1px solid var(--border);
+    padding: 0.35rem 0.25rem calc(0.4rem + env(safe-area-inset-bottom, 0px));
+    box-shadow: 0 -4px 16px rgba(15, 23, 42, 0.08);
+  }
+  .mobile-nav-btn {
+    background: transparent;
+    border: none;
+    border-radius: 10px;
+    padding: 0.3rem 0.2rem;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.15rem;
+    color: var(--muted);
+    font-size: 0.68rem;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .mobile-nav-btn.active {
+    color: var(--teal);
+    background: var(--teal-light);
+  }
+  .nav-ico { font-size: 1rem; line-height: 1; }
+  .nav-txt { display: inline-flex; align-items: center; gap: 0.25rem; }
+  .nav-badge {
+    background: var(--teal);
+    color: #fff;
+    font-size: 0.62rem;
+    padding: 0.05rem 0.32rem;
+    border-radius: 999px;
+  }
+  .mobile-nav-btn.active .nav-badge { background: #0f4c5c; }
+}

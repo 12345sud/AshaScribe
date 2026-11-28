@@ -5,7 +5,6 @@ from __future__ import annotations
 import hashlib
 import io
 import json
-import sqlite3
 from datetime import datetime
 
 from reportlab.lib import colors
@@ -15,18 +14,12 @@ from reportlab.lib.units import mm
 from reportlab.pdfgen import canvas
 from reportlab.platypus import Paragraph, Table, TableStyle
 
+from app.database import DataStore
 
-def list_referrals(conn: sqlite3.Connection) -> list[dict]:
+
+def list_referrals(store: DataStore) -> list[dict]:
     """Return all PHC referrals newest-first joined with patient details."""
-    rows = conn.execute(
-        """
-        SELECT r.*, p.name AS patient_name, p.village, p.age, p.husband_name, p.phone
-        FROM referrals r
-        JOIN patients p ON p.abha_id = r.abha_id
-        ORDER BY r.id DESC
-        """
-    ).fetchall()
-    return [dict(r) for r in rows]
+    return store.list_referral_docs_joined()
 
 
 def _format_timestamp(iso_str: str) -> str:
@@ -38,15 +31,15 @@ def _format_timestamp(iso_str: str) -> str:
         return iso_str
 
 
-def _format_symptoms(raw_json: str) -> str:
-    """Format JSON symptom tags cleanly without brackets or underscores."""
+def _format_symptoms(raw_val: list[str] | str | None) -> str:
+    """Format symptom tags cleanly without brackets or underscores."""
     try:
-        items = json.loads(raw_json or "[]")
+        items = json.loads(raw_val or "[]") if isinstance(raw_val, str) else (raw_val or [])
         if not items:
             return "None reported"
         return ", ".join(s.replace("_", " ").title() for s in items)
     except Exception:
-        return raw_json or "None reported"
+        return str(raw_val) if raw_val else "None reported"
 
 
 def _draw_qr_matrix(c: canvas.Canvas, x: float, y: float, size: float, seed_text: str) -> None:
@@ -68,21 +61,9 @@ def _draw_qr_matrix(c: canvas.Canvas, x: float, y: float, size: float, seed_text
                 c.rect(x + col * cell_size, y + (cells - 1 - row) * cell_size, cell_size - 0.3, cell_size - 0.3, fill=True, stroke=False)
 
 
-def generate_referral_pdf(conn: sqlite3.Connection, referral_id: int) -> bytes | None:
+def generate_referral_pdf(store: DataStore, referral_id: int) -> bytes | None:
     """Render a clean, wrapped, hospital-grade ABDM PHC Referral Slip PDF."""
-    row = conn.execute(
-        """
-        SELECT r.*, p.name AS patient_name, p.age, p.gender, p.village, p.husband_name, p.phone,
-               v.gestational_month, v.bp_systolic, v.bp_diastolic, v.hemoglobin_gdl,
-               v.ifa_tablets, v.tt_injection, v.weight_kg, v.symptoms_json
-        FROM referrals r
-        JOIN patients p ON p.abha_id = r.abha_id
-        JOIN visits v ON v.id = r.visit_id
-        WHERE r.id = ?
-        """,
-        (referral_id,),
-    ).fetchone()
-
+    row = store.get_referral_pdf_context(referral_id)
     if not row:
         return None
 
@@ -133,7 +114,7 @@ def generate_referral_pdf(conn: sqlite3.Connection, referral_id: int) -> bytes |
     c.setFont("Helvetica-Bold", 11)
     c.drawString(margin + 5 * mm, y_top - 14.5 * mm, f"ABHA Unique Health ID:  {row['abha_id']}")
     c.setFont("Helvetica", 10)
-    gender_val = row["gender"] if "gender" in row.keys() and row["gender"] else "Female"
+    gender_val = row.get("gender") or "Female"
     c.drawString(
         margin + 5 * mm,
         y_top - 21.5 * mm,
@@ -193,7 +174,7 @@ def generate_referral_pdf(conn: sqlite3.Connection, referral_id: int) -> bytes |
 
     # Reported Symptoms Box (Wrapped cleanly via Paragraph)
     sym_style = ParagraphStyle("Sym", fontName="Helvetica", fontSize=10, leading=14, textColor=colors.HexColor("#1E293B"))
-    sym_para = Paragraph(f"<b>Reported Symptoms:</b>  {_format_symptoms(row['symptoms_json'])}", sym_style)
+    sym_para = Paragraph(f"<b>Reported Symptoms:</b>  {_format_symptoms(row.get('symptoms'))}", sym_style)
     sw, sh = sym_para.wrap(usable_w - 10 * mm, 30 * mm)
     sym_y = tbl_y - 6 * mm - (sh + 8 * mm)
     c.setFillColor(colors.HexColor("#F8FAFC"))

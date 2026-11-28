@@ -17,22 +17,30 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("DB_PATH", str(db_file))
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("WISPR_API_KEY", raising=False)
+    monkeypatch.delenv("MONGODB_URI", raising=False)
     init_database(db_file)
     with TestClient(app) as c:
         yield c
 
 
 def test_zero_key_startup_and_homepage(client: TestClient):
-    """App starts cleanly with no .env or API keys and serves the main UI on /."""
+    """App starts cleanly with no .env or API keys and serves responsive PWA + SQLite fallback."""
     home = client.get("/")
     assert home.status_code == 200
     assert "AshaScribe" in home.text
+    assert 'rel="manifest"' in home.text
+    assert 'id="mobile-bottom-nav"' in home.text
+
+    assert client.get("/manifest.json").status_code == 200
+    assert client.get("/sw.js").status_code == 200
 
     health = client.get("/health")
     assert health.status_code == 200
     body = health.json()
     assert body["status"] == "ok"
     assert "key not set" in body["cloud_key_message"].lower()
+    assert body["mongodb_configured"] is False
 
 
 def test_duplicate_patient_disambiguation(client: TestClient):
@@ -361,3 +369,146 @@ def test_commit_visit_and_download_referral_pdf(client: TestClient):
     assert pdf_res.status_code == 200
     assert pdf_res.headers["content-type"] == "application/pdf"
     assert pdf_res.content.startswith(b"%PDF")
+
+
+def test_placeholder_mongo_uri_falls_back_to_sqlite(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Unedited .env.example placeholder MONGODB_URI cleanly falls back to SQLite."""
+    from app.config import get_settings
+
+    monkeypatch.setenv("DB_PATH", str(tmp_path / "fallback.db"))
+    for raw in ("your_mongodb_atlas_uri_here", "mongodb+srv://u:<db_password>@cluster0.mongodb.net/"):
+        monkeypatch.setenv("MONGODB_URI", raw)
+        settings = get_settings()
+        assert settings.mongodb_uri is None
+        assert settings.cloud_llm_status["mongodb_configured"] is False
+
+
+def test_mongostore_seed_and_crud_parity():
+    """Verify MongoStore seeding, counter allocation, lookup, visit commit, and PDF rendering."""
+    import re
+    from pymongo import ReturnDocument
+    from app.database import MongoStore
+    from app.models import ClinicalExtraction, CommitVisitRequest, PatientCreateRequest
+    from app.services.patient_service import commit_visit, create_patient, get_patient_visits, list_all_patients, search_patients_voice
+    from app.services.referral_service import generate_referral_pdf, list_referrals
+
+    class _FakeCursor:
+        def __init__(self, docs):
+            self._docs = list(docs)
+
+        def sort(self, key_or_list, direction=1):
+            specs = [key_or_list] if isinstance(key_or_list, tuple) else ([(key_or_list, direction)] if isinstance(key_or_list, str) else list(key_or_list))
+            for field, d in reversed(specs):
+                self._docs.sort(key=lambda item: (item.get(field) is None, item.get(field) or ""), reverse=(d == -1))
+            return self
+
+        def __iter__(self):
+            return iter(self._docs)
+
+    class _FakeCollection:
+        def __init__(self):
+            self.docs = []
+
+        def create_index(self, *args, **kwargs):
+            return "ok"
+
+        def _match(self, doc, filt):
+            for k, v in (filt or {}).items():
+                if k == "$or":
+                    if not any(self._match(doc, sub) for sub in v):
+                        return False
+                elif isinstance(v, dict):
+                    val = doc.get(k)
+                    if "$regex" in v:
+                        flags = re.IGNORECASE if "i" in v.get("$options", "") else 0
+                        if not val or not re.search(v["$regex"], str(val), flags):
+                            return False
+                    if "$in" in v and val not in v["$in"]:
+                        return False
+                elif doc.get(k) != v:
+                    return False
+            return True
+
+        def _proj(self, doc, projection):
+            out = dict(doc)
+            if projection and projection.get("_id") == 0:
+                out.pop("_id", None)
+            return out
+
+        def count_documents(self, filt=None, limit=0):
+            n = sum(1 for d in self.docs if self._match(d, filt))
+            return min(n, limit) if limit else n
+
+        def find_one(self, filt=None, projection=None, sort=None):
+            matches = [self._proj(d, projection) for d in self.docs if self._match(d, filt)]
+            if sort and matches:
+                matches = _FakeCursor(matches).sort(sort)._docs
+            return matches[0] if matches else None
+
+        def find(self, filt=None, projection=None):
+            return _FakeCursor([self._proj(d, projection) for d in self.docs if self._match(d, filt)])
+
+        def insert_one(self, doc):
+            self.docs.append(dict(doc))
+
+        def update_one(self, filt, update, upsert=False):
+            found = next((d for d in self.docs if self._match(d, filt)), None)
+            if found is None and upsert:
+                found = dict(filt)
+                for k, v in update.get("$setOnInsert", {}).items():
+                    found.setdefault(k, v)
+                for k, v in update.get("$max", {}).items():
+                    found[k] = v
+                self.docs.append(found)
+            elif found is not None:
+                for k, v in update.get("$max", {}).items():
+                    found[k] = max(found.get(k, v), v)
+
+        def find_one_and_update(self, filt, update, upsert=False, return_document=None):
+            found = next((d for d in self.docs if self._match(d, filt)), None)
+            if found is None and upsert:
+                found = dict(filt)
+                self.docs.append(found)
+            for k, v in update.get("$inc", {}).items():
+                found[k] = found.get(k, 0) + v
+            return dict(found) if return_document == ReturnDocument.AFTER else dict(found)
+
+    class _FakeDB:
+        def __init__(self):
+            self.patients = _FakeCollection()
+            self.visits = _FakeCollection()
+            self.referrals = _FakeCollection()
+            self.counters = _FakeCollection()
+
+    class _FakeClient:
+        def __init__(self):
+            self._dbs = {"ashascribe": _FakeDB()}
+
+        def __getitem__(self, name):
+            return self._dbs.setdefault(name, _FakeDB())
+
+    store = MongoStore("mongodb+srv://user:pass@cluster0.example.net/ashascribe", "ashascribe", client=_FakeClient())
+    store.ensure_initialized()
+
+    seeded = list_all_patients(store)
+    assert len(seeded) == 6
+    assert len(list_referrals(store)) == 2
+    assert len(search_patients_voice(store, name="Sunita Devi", village="Rampur")) == 2
+
+    created = create_patient(store, PatientCreateRequest(name="Priya Nair", age=27, gender="Female", village="Palampur"))
+    assert created.abha_id.startswith("91-")
+
+    saved = commit_visit(
+        store,
+        CommitVisitRequest(
+            abha_id=created.abha_id,
+            extraction=ClinicalExtraction(gestational_month=7, bp_systolic=148, bp_diastolic=96, hemoglobin_gdl=8.9, ifa_tablets=60, symptoms=["dizziness"]),
+            trigger_referral=True,
+        ),
+    )
+    assert saved["visit_id"] == 6
+    assert saved["referral_id"] == 3
+    assert len(get_patient_visits(store, created.abha_id)) == 1
+    assert len(list_referrals(store)) == 3
+    pdf = generate_referral_pdf(store, 3)
+    assert pdf and pdf.startswith(b"%PDF")

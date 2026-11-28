@@ -798,13 +798,31 @@ function setAlert(msg, kind = "danger") {
 function hideAlert() { document.getElementById("alert-banner").classList.add("hidden"); }
 
 // ---------- Cloud Registry Loaders ----------
+function activateEhrTab(tabName) {
+  document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t.dataset.tab === tabName));
+  document.querySelectorAll(".tab-content").forEach((c) => c.classList.toggle("active", c.id === `tab-${tabName}`));
+}
+
+function setActiveView(viewName) {
+  const isCopilot = viewName === "copilot";
+  document.body.dataset.mobileView = isCopilot ? "copilot" : "ehr";
+  document.querySelectorAll(".mobile-nav-btn").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.mobileView === viewName);
+  });
+  if (!isCopilot) {
+    activateEhrTab(viewName);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+}
+
 async function loadStatus() {
   const res = await fetch("/api/status");
   const info = await res.json();
   document.getElementById("engine-badge").textContent = state.runtimeGeminiKey
     ? "Gemini Runtime Key Active"
     : info.active_engine;
-  document.getElementById("settings-status-text").textContent = info.cloud_key_message;
+  const storageInfo = info.storage_backend ? ` • Storage: ${info.storage_backend}` : "";
+  document.getElementById("settings-status-text").textContent = `${info.cloud_key_message}${storageInfo}`;
 }
 
 async function loadPatients() {
@@ -813,6 +831,8 @@ async function loadPatients() {
   const offlinePending = await getPendingOfflinePatients();
   state.allPatients = [...offlinePending, ...(data.patients || [])];
   document.getElementById("pat-count").textContent = state.allPatients.length;
+  const mPatCount = document.getElementById("m-pat-count");
+  if (mPatCount) mPatCount.textContent = state.allPatients.length;
   renderDirectory(state.allPatients);
   // Keep initial patient card blank (Name, Age, Village, Gender) until ASHA speaks or selects one!
 }
@@ -862,6 +882,8 @@ async function loadReferrals() {
   const data = await res.json();
   const refs = data.referrals || [];
   document.getElementById("ref-count").textContent = refs.length;
+  const mRefCount = document.getElementById("m-ref-count");
+  if (mRefCount) mRefCount.textContent = refs.length;
   const list = document.getElementById("referral-list");
   list.innerHTML = "";
   refs.forEach((r) => {
@@ -900,7 +922,10 @@ function renderDirectory(patients) {
     btn.className = "btn btn-sm btn-outline";
     btn.style.marginTop = "0.4rem";
     btn.textContent = "Open Digital Card";
-    btn.onclick = () => selectPatient(p, true);
+    btn.onclick = () => {
+      selectPatient(p, true);
+      setActiveView("copilot");
+    };
     div.appendChild(btn);
     list.appendChild(div);
   });
@@ -932,13 +957,16 @@ document.addEventListener("DOMContentLoaded", async () => {
     { once: true }
   );
 
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("/sw.js").catch(() => {});
+  }
+
   document.querySelectorAll(".tab").forEach((tab) => {
-    tab.onclick = () => {
-      document.querySelectorAll(".tab").forEach((t) => t.classList.remove("active"));
-      document.querySelectorAll(".tab-content").forEach((c) => c.classList.remove("active"));
-      tab.classList.add("active");
-      document.getElementById(`tab-${tab.dataset.tab}`).classList.add("active");
-    };
+    tab.onclick = () => activateEhrTab(tab.dataset.tab);
+  });
+
+  document.querySelectorAll(".mobile-nav-btn").forEach((btn) => {
+    btn.onclick = () => setActiveView(btn.dataset.mobileView);
   });
 
   document.getElementById("mic-btn").onclick = toggleMic;
