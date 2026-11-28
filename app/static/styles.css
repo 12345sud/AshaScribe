@@ -293,18 +293,16 @@ body {
     border-radius: 0;
     padding: 0;
     box-shadow: none;
-    gap: 0.65rem;
+    gap: 0.55rem;
   }
+  .phone-shell .card { padding: 0.68rem; }
   .phone-notch { padding: 0.1rem 0.15rem; }
 
   .mic-dock {
-    position: sticky;
-    bottom: calc(64px + env(safe-area-inset-bottom, 0px));
-    z-index: 20;
-    background: linear-gradient(to top, rgba(241, 245, 249, 0.96) 65%, rgba(241, 245, 249, 0));
-    padding: 0.35rem 0 0.25rem;
+    position: static;
+    padding: 0.15rem 0;
   }
-  .mic-btn { height: 70px; border-radius: 16px; }
+  .mic-btn { height: 68px; border-radius: 16px; }
 
   /* Show either Copilot or EHR Portal section cleanly based on bottom nav selection */
   body[data-mobile-view="copilot"] .ehr-panel { display: none; }
