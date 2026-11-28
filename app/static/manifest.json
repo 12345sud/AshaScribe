@@ -1,0 +1,17 @@
+{
+  "name": "AshaScribe — ASHA Voice Copilot",
+  "short_name": "AshaScribe",
+  "description": "Voice-first offline-capable clinical copilot and ABHA registry for rural ASHA workers.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0F4C5C",
+  "theme_color": "#0F4C5C",
+  "orientation": "portrait",
+  "icons": [
+    {
+      "src": "/static/app-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

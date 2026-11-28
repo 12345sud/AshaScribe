@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AshaScribe — Voice-First Clinical Copilot & ABHA Registry</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-logo" aria-hidden="true">AS</div>
+      <div>
+        <h1>AshaScribe</h1>
+        <p class="subtitle">Voice-First Clinical Copilot for Rural ASHA &amp; ANM Workers</p>
+      </div>
+    </div>
+
+    <div class="topbar-controls">
+      <span id="engine-badge" class="pill pill-neutral" title="AI Engine Status">
+        Checking AI Engine...
+      </span>
+
+      <button id="offline-toggle" class="pill pill-online" type="button" title="Simulate village 2G dead-zone offline storage">
+        <span class="dot"></span>
+        <span id="offline-label">Online Sync</span>
+      </button>
+
+      <button id="sync-now-btn" class="pill pill-warn hidden" type="button">
+        Sync Pending (<span id="pending-count">0</span>)
+      </button>
+
+      <button id="settings-btn" class="icon-btn" type="button" title="Optional Cloud AI Settings">
+        Settings
+      </button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <!-- LEFT COLUMN: 360px/430px ASHA Worker Phone Copilot -->
+    <section class="phone-shell" aria-label="ASHA Worker Mobile Voice Copilot">
+      <div class="phone-notch">
+        <span>ASHA Field Mode • Anmol / RCH Sync</span>
+        <span id="mic-permission-pill" class="mini-pill">Noise Filter ON</span>
+      </div>
+
+      <!-- Patient Identity Card (Blank Name, Age, Village, Gender until spoken or selected) -->
+      <div id="patient-card" class="card patient-card">
+        <div class="card-row">
+          <div class="patient-title-wrap">
+            <span class="section-kicker">PATIENT DETAILS</span>
+            <span id="active-patient-risk" class="risk-tag hidden">HIGH RISK</span>
+          </div>
+          <div class="patient-actions">
+            <button id="clear-patient-btn" class="btn btn-sm btn-outline hidden" type="button">Switch</button>
+            <button id="new-patient-btn" class="btn btn-sm btn-outline" type="button">+ New ID</button>
+          </div>
+        </div>
+
+        <div class="patient-meta-grid">
+          <div class="meta-cell">
+            <span class="meta-label">Name</span>
+            <strong id="meta-name" class="meta-val muted-val">—</strong>
+          </div>
+          <div class="meta-cell">
+            <span class="meta-label">Age</span>
+            <strong id="meta-age" class="meta-val muted-val">—</strong>
+          </div>
+          <div class="meta-cell">
+            <span class="meta-label">Village</span>
+            <strong id="meta-village" class="meta-val muted-val">—</strong>
+          </div>
+          <div class="meta-cell">
+            <span class="meta-label">Gender</span>
+            <strong id="meta-gender" class="meta-val muted-val">—</strong>
+          </div>
+        </div>
+
+        <div id="abha-strip" class="abha-strip">
+          <div>
+            <span class="label-xs">ABHA UNIQUE HEALTH ID</span>
+            <strong id="active-abha-id" class="mono muted-val">91-XXXX-XXXX-XXXX</strong>
+          </div>
+          <button id="read-last-btn" class="btn btn-sm btn-teal hidden" type="button">
+            Read Last Report
+          </button>
+        </div>
+        <p id="last-visit-summary" class="last-visit">
+          Tap Mic and speak Name, Age, Village, Gender (e.g. "Geeta Verma, 24, Rampur, Female")
+        </p>
+      </div>
+
+      <!-- Disambiguation Prompt (When multiple patients match) -->
+      <div id="disambiguation-box" class="card disambig-card hidden">
+        <p class="disambig-title">Multiple Villagers Match — Select or Speak Husband's Name:</p>
+        <div id="disambiguation-list" class="disambig-list"></div>
+      </div>
+
+      <!-- Live Transcript & Spoken Assistant Reply -->
+      <div class="card conversation-card">
+        <div class="waveform-row">
+          <div id="waveform" class="waveform" aria-hidden="true">
+            <span></span><span></span><span></span><span></span><span></span><span></span><span></span>
+          </div>
+          <span id="listening-status" class="listening-status">Tap Mic &amp; Speak in Hinglish / Hindi</span>
+        </div>
+
+        <div class="bubble user-bubble">
+          <span class="bubble-tag">ASHA SPOKE</span>
+          <p id="live-transcript" class="transcript-text">"Waiting for voice..."</p>
+        </div>
+
+        <div class="bubble bot-bubble">
+          <div class="bot-bubble-head">
+            <span class="bubble-tag">ASHASCRIBE SPEAKS BACK (0.9x)</span>
+            <button id="replay-tts-btn" class="btn-link" type="button">Play Audio</button>
+          </div>
+          <p id="bot-reply" class="reply-text">Namaste Didi! Mic dabayein aur patient ka naam, umar, gaon aur gender boliye.</p>
+        </div>
+      </div>
+
+      <!-- High-Risk Banner / Validation Warning -->
+      <div id="alert-banner" class="alert-banner hidden" role="alert"></div>
+
+      <!-- Live Auto-Populating Anmol / RCH Form -->
+      <div class="card form-card">
+        <div class="form-header">
+          <h3>Anmol / RCH Digital Form</h3>
+          <span id="form-state-badge" class="mini-pill">Waiting for voice</span>
+        </div>
+
+        <div class="form-grid">
+          <div class="field-box" id="box-month">
+            <span class="field-label">Gestational Month</span>
+            <strong class="field-val" id="val-month">—</strong>
+          </div>
+          <div class="field-box" id="box-bp">
+            <span class="field-label">Blood Pressure</span>
+            <strong class="field-val" id="val-bp">—</strong>
+          </div>
+          <div class="field-box" id="box-hb">
+            <span class="field-label">Hemoglobin (g/dL)</span>
+            <strong class="field-val" id="val-hb">—</strong>
+          </div>
+          <div class="field-box" id="box-ifa">
+            <span class="field-label">IFA Tablets</span>
+            <strong class="field-val" id="val-ifa">—</strong>
+          </div>
+          <div class="field-box" id="box-tt">
+            <span class="field-label">TT Injection</span>
+            <strong class="field-val" id="val-tt">—</strong>
+          </div>
+          <div class="field-box" id="box-symptoms">
+            <span class="field-label">Symptoms</span>
+            <strong class="field-val" id="val-symptoms">—</strong>
+          </div>
+        </div>
+
+        <div id="commit-bar" class="commit-bar hidden">
+          <button id="btn-save-only" class="btn btn-primary" type="button">Save to ABHA ID</button>
+          <button id="btn-save-refer" class="btn btn-danger hidden" type="button">Save + Send PHC Referral</button>
+          <button id="btn-reset-draft" class="btn btn-outline" type="button">Clear</button>
+        </div>
+      </div>
+
+      <!-- Giant 80px Thumb Microphone Dock -->
+      <div class="mic-dock">
+        <button id="mic-btn" class="mic-btn" type="button" aria-label="Start or stop voice recording">
+          <span class="mic-icon">MIC</span>
+          <span id="mic-btn-label" class="mic-sub">TAP TO SPEAK</span>
+        </button>
+      </div>
+
+      <!-- Quick Voice Simulation & Manual Fallback Bar -->
+      <div class="card demo-panel">
+        <p class="demo-title">Voice Flow Test Scenarios (One-Tap Spoken Demo / No-Mic Testing):</p>
+        <div class="chip-grid">
+          <button class="chip" data-sample="Geeta Verma, umar 24, gaon Rampur, female" type="button">0. New Patient + Gender</button>
+          <button class="chip" data-sample="Sunita Devi Ramesh Rampur ka record kholo" type="button">1. Lookup Sunita</button>
+          <button class="chip" data-sample="Sunita Devi ka record kholo Rampur" type="button">2. Duplicate Name Check</button>
+          <button class="chip" data-sample="Teesra mahina chal raha hai, BP 120 by 80 normal hai, hemoglobin 9.2 aaya, 30 iron folic goli di, par ulti ki shikayat hai" type="button">3. High-Risk Dictation</button>
+          <button class="chip" data-sample="Hemoglobin 19.2 aaya hai" data-conf="0.95" type="button">4. Typo Catch (Hb 19.2)</button>
+          <button class="chip" data-sample="Hemoglobin 9.2 nahi 10.2 hai" type="button">5. Voice Edit (Hb 10.2)</button>
+          <button class="chip" data-sample="shor" data-noise="86" type="button">6. Noisy Room (86dB)</button>
+          <button class="chip" data-sample="Haan bhej do" type="button">7. Voice Confirm ("Haan")</button>
+        </div>
+
+        <form id="text-sim-form" class="sim-form">
+          <input id="sim-input" type="text" placeholder="Or type/edit Hinglish speech here to test..." />
+          <button class="btn btn-sm btn-primary" type="submit">Send</button>
+        </form>
+      </div>
+    </section>
+
+    <!-- RIGHT COLUMN: Cloud ABHA Longitudinal Records & PHC Doctor Portal -->
+    <section class="ehr-panel" aria-label="Cloud ABHA Registry and PHC Doctor Portal">
+      <div class="tabs">
+        <button class="tab active" data-tab="history" type="button">Paperless ABHA History</button>
+        <button class="tab" data-tab="referrals" type="button">PHC Doctor Referrals (<span id="ref-count">0</span>)</button>
+        <button class="tab" data-tab="directory" type="button">Village ABHA Registry (<span id="pat-count">0</span>)</button>
+      </div>
+
+      <div id="tab-history" class="tab-content active">
+        <div class="panel-intro">
+          <h3>Longitudinal Patient Records (No Physical Reports Needed)</h3>
+          <p class="muted">Any PHC doctor pulls complete maternal vitals, prescriptions, and referral logs instantly using the villager's 14-digit ABHA Unique Health ID.</p>
+        </div>
+        <div id="history-list" class="record-list">
+          <p class="muted">Speak or pick a villager in Village ABHA Registry to view paperless history.</p>
+        </div>
+      </div>
+
+      <div id="tab-referrals" class="tab-content">
+        <div class="panel-intro">
+          <h3>Live High-Risk Referrals Sent to PHC Doctors</h3>
+          <p class="muted">Voice-triggered high-risk alerts dispatch SMS summaries and generate downloadable ABDM referral slips.</p>
+        </div>
+        <div id="referral-list" class="record-list"></div>
+      </div>
+
+      <div id="tab-directory" class="tab-content">
+        <div class="panel-intro">
+          <h3>Registered Villagers (Seeded + Newly Enrolled)</h3>
+          <input id="directory-search" class="search-input" type="search" placeholder="Search by patient name, village, or ABHA ID..." />
+        </div>
+        <div id="directory-list" class="record-list"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- New Patient Enrollment Modal -->
+  <dialog id="new-patient-modal" class="modal">
+    <form id="new-patient-form" method="dialog" class="modal-card">
+      <h3>Register New Villager &amp; Issue ABHA ID</h3>
+      <label>Full Name <input name="name" required placeholder="e.g. Geeta Verma" /></label>
+      <div class="modal-row-2">
+        <label>Age <input name="age" type="number" min="12" max="90" value="24" required /></label>
+        <label>
+          Gender
+          <select name="gender">
+            <option value="Female" selected>Female</option>
+            <option value="Male">Male</option>
+            <option value="Other">Other</option>
+          </select>
+        </label>
+      </div>
+      <label>Village <input name="village" required placeholder="e.g. Rampur" /></label>
+      <label>Husband / Guardian Name <input name="husband_name" placeholder="e.g. Mohan Verma" /></label>
+      <label>Family Phone <input name="phone" value="+91-9876543210" /></label>
+      <div class="modal-actions">
+        <button id="close-patient-modal" class="btn btn-outline" type="button">Cancel</button>
+        <button class="btn btn-primary" type="submit">Generate 14-Digit ABHA ID</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Optional Cloud AI Settings Modal -->
+  <dialog id="settings-modal" class="modal">
+    <form id="settings-form" method="dialog" class="modal-card">
+      <h3>AI Engine Configuration (Optional)</h3>
+      <p id="settings-status-text" class="muted"></p>
+      <label>
+        Optional Gemini API Key (Stored in browser session only; blank = Offline Dialect Engine)
+        <input id="runtime-gemini-key" type="password" placeholder="Optional: AIza..." />
+      </label>
+      <div class="modal-actions">
+        <button id="close-settings-modal" class="btn btn-outline" type="button">Close</button>
+        <button class="btn btn-primary" type="submit">Apply Setting</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
